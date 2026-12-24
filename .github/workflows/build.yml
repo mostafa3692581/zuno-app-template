@@ -1,0 +1,191 @@
+name: Build app
+
+# Builds three installable files on GitHub's own runners (no paid service, no
+# server of ours): an Android APK, an Android AAB for Play, and a Windows EXE
+# installer. Everything runs on the repository owner's free Actions minutes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  android:
+    name: Android (APK + AAB)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ZUNO_KEYSTORE_B64: ${{ secrets.ZUNO_KEYSTORE_B64 }}
+      ZUNO_KEYSTORE_PASSWORD: ${{ secrets.ZUNO_KEYSTORE_PASSWORD }}
+      ZUNO_KEY_ALIAS: ${{ secrets.ZUNO_KEY_ALIAS }}
+      ZUNO_KEY_PASSWORD: ${{ secrets.ZUNO_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Capacitor
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Write capacitor.config.json from package.json
+        run: |
+          node -e '
+          const fs = require("fs");
+          const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          let slug = String(p.name || "app").toLowerCase().replace(/[^a-z0-9]+/g, "");
+          if (!/^[a-z]/.test(slug)) slug = "app" + slug;
+          const appId = (p.build && p.build.appId) || ("com.zuno." + (slug || "app"));
+          const appName = (p.build && p.build.productName) || p.productName || p.name || "App";
+          fs.writeFileSync("capacitor.config.json", JSON.stringify({ appId: appId, appName: appName, webDir: "www" }, null, 2));
+          console.log("appId:", appId, "appName:", appName);
+          '
+
+      - name: Add the Android platform
+        run: npx cap add android
+
+      - name: Prepare the signing key
+        run: |
+          set -euo pipefail
+          KS="$PWD/android/zuno-release.keystore"
+          if [ -n "${ZUNO_KEYSTORE_B64:-}" ]; then
+            echo "Signing with the keystore stored in this repository's secrets."
+            printf '%s' "$ZUNO_KEYSTORE_B64" | base64 -d > "$KS"
+            ALIAS="${ZUNO_KEY_ALIAS:-zuno}"
+            PASS="${ZUNO_KEYSTORE_PASSWORD:?ZUNO_KEYSTORE_PASSWORD must be set when ZUNO_KEYSTORE_B64 is set}"
+            KPASS="${ZUNO_KEY_PASSWORD:-$PASS}"
+          else
+            echo "No keystore secret: generating a throwaway key for this build only."
+            echo "Sideloading works. Uploading to Google Play needs your own key (see README)."
+            PASS="zuno-$(openssl rand -hex 8)"
+            ALIAS="zuno"
+            KPASS="$PASS"
+            keytool -genkeypair -v -keystore "$KS" -alias "$ALIAS" -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$PASS" -keypass "$KPASS" \
+              -dname "CN=Zuno App, OU=Zuno, O=Zuno, L=Cairo, C=EG"
+          fi
+          cat > android/zuno-signing.properties <<PROPS
+          storeFile=$KS
+          storePassword=$PASS
+          keyAlias=$ALIAS
+          keyPassword=$KPASS
+          PROPS
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          // ---- Zuno: sign release builds with the key in android/zuno-signing.properties
+          def zunoSigningFile = rootProject.file("zuno-signing.properties")
+          def zunoSigning = new Properties()
+          if (zunoSigningFile.exists()) {
+              zunoSigningFile.withInputStream { zunoSigning.load(it) }
+          }
+          android {
+              signingConfigs {
+                  zunoRelease {
+                      if (zunoSigningFile.exists()) {
+                          storeFile file(zunoSigning.getProperty("storeFile"))
+                          storePassword zunoSigning.getProperty("storePassword")
+                          keyAlias zunoSigning.getProperty("keyAlias")
+                          keyPassword zunoSigning.getProperty("keyPassword")
+                      }
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.zunoRelease
+                  }
+              }
+          }
+          GRADLE
+
+      - name: Build APK and AAB
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug bundleRelease --no-daemon --stacktrace
+
+      - name: Collect the installable files
+        run: |
+          set -euo pipefail
+          APP=$(node -p "require('./package.json').name || 'app'")
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/$APP.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "out/$APP.aab"
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: out/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-aab
+          path: out/*.aab
+          if-no-files-found: error
+
+  windows:
+    name: Windows (EXE installer)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build the EXE installer
+        run: npx electron-builder --win nsis --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Collect the installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          mkdir -p out
+          cp dist/*.exe out/ 2>/dev/null || cp dist/*/*.exe out/
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-exe
+          path: out/*.exe
+          if-no-files-found: error
+
+  report-failure:
+    name: Report a failed build
+    needs: [android, windows]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open an issue with the failed log
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run view "${{ github.run_id }}" --log-failed > /tmp/zuno-fail.log 2>&1 || true
+          {
+            echo "The build failed on commit \`${{ github.sha }}\`."
+            echo ""
+            echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo ""
+            echo "Log tail:"
+            echo '```'
+            tail -c 6000 /tmp/zuno-fail.log 2>/dev/null || echo "no log captured"
+            echo '```'
+          } > /tmp/zuno-fail.md
+          gh issue create --repo "${{ github.repository }}" --title "Build failed" --body-file /tmp/zuno-fail.md || true
