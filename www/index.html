@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>Zuno App</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f172a;
+        --card: #1b2540;
+        --text: #f5f7ff;
+        --muted: #9aa7c7;
+        --accent: #4f8cff;
+      }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        background: radial-gradient(120% 90% at 50% 0%, #1b2b52 0%, var(--bg) 60%);
+        color: var(--text);
+        font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        padding-bottom: calc(24px + env(safe-area-inset-bottom));
+        gap: 18px;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: var(--card);
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        border-radius: 20px;
+        padding: 22px;
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      }
+      h1 { margin: 0 0 6px; font-size: 22px; }
+      p.sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+      .count {
+        font-size: 56px;
+        font-weight: 700;
+        text-align: center;
+        margin: 6px 0 14px;
+        font-variant-numeric: tabular-nums;
+      }
+      .row { display: flex; gap: 10px; }
+      button {
+        flex: 1;
+        border: 0;
+        border-radius: 14px;
+        padding: 14px 16px;
+        font-size: 16px;
+        font-weight: 600;
+        color: #fff;
+        background: var(--accent);
+        font-family: inherit;
+      }
+      button.ghost { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+      button:active { transform: scale(0.98); }
+      .foot { color: var(--muted); font-size: 12px; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>التطبيق جاهز ✅</h1>
+      <p class="sub">دي نسخة البداية اللي زونو بيبني عليها. عدّل <code>www/index.html</code> أو خلي زونو يكتب الكود بتاعك في نفس الملف.</p>
+      <div class="count" id="count">0</div>
+      <div class="row">
+        <button id="inc">زوّد</button>
+        <button id="reset" class="ghost">صفّر</button>
+      </div>
+    </div>
+    <div class="foot">Zuno build pipeline</div>
+    <script>
+      const key = "zuno.counter";
+      const out = document.getElementById("count");
+      let value = Number(localStorage.getItem(key) || 0);
+      const paint = () => (out.textContent = String(value));
+      paint();
+      document.getElementById("inc").addEventListener("click", () => {
+        value += 1;
+        localStorage.setItem(key, String(value));
+        paint();
+      });
+      document.getElementById("reset").addEventListener("click", () => {
+        value = 0;
+        localStorage.setItem(key, "0");
+        paint();
+      });
+    </script>
+  </body>
+</html>
