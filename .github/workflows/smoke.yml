@@ -64,10 +64,9 @@ jobs:
           emulator-options: >-
             -no-snapshot -no-window -gpu swiftshader_indirect -noaudio
             -no-boot-anim -camera-back none -camera-front none
-          script: |
-            set -euo pipefail
-            APK_FILE=$(ls apk/*.apk | head -1)
-            bash scripts/smoke-test.sh "$APK_FILE" out
+          # The runner executes this script one line at a time, each in its own
+          # shell, so the APK path is resolved inside the same line it is used.
+          script: bash scripts/smoke-test.sh "$(ls apk/*.apk | head -1)" out
 
       - name: Keep the screenshot and the log
         if: always()
