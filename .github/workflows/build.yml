@@ -3,6 +3,9 @@ name: Build app
 # Builds three installable files on GitHub's own runners (no paid service, no
 # server of ours): an Android APK, an Android AAB for Play, and a Windows EXE
 # installer. Everything runs on the repository owner's free Actions minutes.
+#
+# After the APK is built, the smoke test opens it on a real Android emulator and
+# reports whether it launched or crashed, with a screenshot (see smoke.yml).
 on:
   workflow_dispatch:
   push:
@@ -133,6 +136,11 @@ jobs:
           path: out/*.aab
           if-no-files-found: error
 
+  smoke:
+    name: Android smoke test
+    needs: [android]
+    uses: ./.github/workflows/smoke.yml
+
   windows:
     name: Windows (EXE installer)
     runs-on: windows-latest
@@ -169,8 +177,8 @@ jobs:
 
   release:
     name: Publish the files
-    needs: [android, windows]
-    if: success()
+    needs: [android, windows, smoke]
+    if: always() && needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -194,12 +202,13 @@ jobs:
             - **APK** — install it on an Android phone (sideloading).
             - **AAB** — upload it to Google Play Console.
             - **EXE** — install the app on Windows.
+            - **smoke-test.png** — the app running on an Android emulator, if the smoke test got that far.
           files: files/*
           fail_on_unmatched_files: true
 
   report-failure:
     name: Report a failed build
-    needs: [android, windows]
+    needs: [android, windows, smoke]
     if: failure()
     runs-on: ubuntu-latest
     steps:
@@ -209,7 +218,7 @@ jobs:
         run: |
           gh run view "${{ github.run_id }}" --log-failed > /tmp/zuno-fail.log 2>&1 || true
           {
-            echo "The build failed on commit \`${{ github.sha }}\`."
+            echo "The build or the Android smoke test failed on commit \`${{ github.sha }}\`."
             echo ""
             echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             echo ""
@@ -218,4 +227,4 @@ jobs:
             tail -c 6000 /tmp/zuno-fail.log 2>/dev/null || echo "no log captured"
             echo '```'
           } > /tmp/zuno-fail.md
-          gh issue create --repo "${{ github.repository }}" --title "Build failed" --body-file /tmp/zuno-fail.md || true
+          gh issue create --repo "${{ github.repository }}" --title "Build or smoke test failed" --body-file /tmp/zuno-fail.md || true
