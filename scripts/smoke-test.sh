@@ -154,6 +154,21 @@ if [ "${ANR:-0}" != "0" ]; then
   fail "التطبيق علّق (ANR) على المحاكي"
 fi
 
+# ---------- 7b. a fatal JavaScript error in the app's own page ----------
+# A Capacitor app whose JavaScript throws on load still starts, so every process
+# check above passes and the user gets a blank screen with a green tick. Catch
+# the code defects only - ReferenceError, TypeError, SyntaxError - because those
+# are always the app's own bug. Network noise, failed fetches and warnings are
+# not a verdict.
+JS=$(grep -E 'Uncaught (ReferenceError|TypeError|SyntaxError)' "$OUT/smoke-logcat.txt" 2>/dev/null \
+  | head -1 | sed 's/.*Uncaught/Uncaught/' | cut -c1-300)
+if [ -n "$JS" ]; then
+  say "js_error=1"
+  say "js_message=$JS"
+  fail "التطبيق فتح بس الكود بتاعه وقع: $JS"
+fi
+say "js_errors=0"
+
 # ---------- 8. the screenshot ----------
 adb exec-out screencap -p > "$OUT/smoke-test.png" 2>/dev/null
 PNG_BYTES=$(wc -c < "$OUT/smoke-test.png" 2>/dev/null | tr -d ' ')
