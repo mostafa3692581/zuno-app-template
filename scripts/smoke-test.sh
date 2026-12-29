@@ -161,7 +161,7 @@ fi
 # are always the app's own bug. Network noise, failed fetches and warnings are
 # not a verdict.
 JS=$(grep -E 'Uncaught (ReferenceError|TypeError|SyntaxError)' "$OUT/smoke-logcat.txt" 2>/dev/null \
-  | head -1 | sed 's/.*Uncaught/Uncaught/' | cut -c1-300)
+  | head -1 | sed 's/.*Uncaught/Uncaught/' | sed 's/".*$//' | sed 's/,.*$//' | cut -c1-300)
 if [ -n "$JS" ]; then
   say "js_error=1"
   say "js_message=$JS"
