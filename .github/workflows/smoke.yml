@@ -1,0 +1,82 @@
+name: Android smoke test
+
+# Zuno: give the app a phone of its own. This boots a real Android emulator on
+# GitHub's own runner, installs the APK over ADB, opens it, takes a screenshot
+# and says plainly whether it opened or crashed. No paid service, no card: the
+# emulator runs on the repository owner's free Actions minutes.
+#
+# It runs two ways:
+#   - automatically, from build.yml, right after the APK is built (no inputs);
+#   - by hand from the Actions tab, with an apk_url to test any APK file.
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Link to an APK to test (leave empty to use the APK from this run)"
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      apk_url:
+        description: "Link to an APK to test"
+        required: false
+        type: string
+
+jobs:
+  smoke:
+    name: Android smoke test (emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Let the emulator use the machine's KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Take the APK from this build
+        if: inputs.apk_url == ''
+        uses: actions/download-artifact@v4
+        with:
+          name: app-apk
+          path: apk
+
+      - name: Download the APK from the link
+        if: inputs.apk_url != ''
+        run: |
+          set -euo pipefail
+          mkdir -p apk
+          curl -fL --retry 3 --retry-delay 2 -o apk/app.apk "${{ inputs.apk_url }}"
+          ls -lh apk
+
+      - name: Boot the emulator, install, open, screenshot
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          cores: 2
+          disable-animations: true
+          emulator-options: >-
+            -no-snapshot -no-window -gpu swiftshader_indirect -noaudio
+            -no-boot-anim -camera-back none -camera-front none
+          script: |
+            set -euo pipefail
+            APK_FILE=$(ls apk/*.apk | head -1)
+            bash scripts/smoke-test.sh "$APK_FILE" out
+
+      - name: Keep the screenshot and the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-smoke
+          path: |
+            out/smoke-test.png
+            out/smoke-logcat.txt
+            out/smoke-crash.txt
+            out/smoke-result.txt
+          if-no-files-found: warn
