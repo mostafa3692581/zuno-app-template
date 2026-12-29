@@ -188,6 +188,11 @@ jobs:
           path: files
           merge-multiple: true
 
+      - name: Drop empty files
+        # GitHub refuses a release asset of zero bytes, and an empty log file is
+        # exactly what a clean smoke test produces.
+        run: find files -type f -size 0 -delete
+
       - name: List the files
         run: ls -lh files
 
